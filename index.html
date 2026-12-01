@@ -2875,9 +2875,9 @@ function memberDoc(p) {
 }
 function cloudSync(p) { if (!cloudOn() || !p) return; clearTimeout(syncT); syncT = setTimeout(() => cloudPush(p), 600); }
 async function cloudPush(p, force) {
-  if (!cloudOn() || !p || p.__t) return false;   // bản xem ở Phòng giáo viên không bao giờ ghi đè tiến độ của bé
+  if (!cloudOn() || !p || p.__t || !DB.profiles.includes(p)) return false;   // bản xem ở Phòng giáo viên (hoặc hồ sơ vừa được thay) không bao giờ ghi đè tiến độ của bé
   try {
-    if (DB.cloud.group) {
+    if (DB.cloud.group && inRace(p)) {
       const doc = memberDoc(p);
       try { await fsReq('PATCH', `/groups/${DB.cloud.group}/members/${p.id}`, { fields:fsFields(doc) }); }
       catch (e) { if (e.status !== 403) throw e; delete doc.pet; delete doc.lv;   // quy tắc Firebase cũ chưa cho dữ liệu làng: vẫn gửi điểm thi đua
@@ -2907,7 +2907,7 @@ async function raceLoad() {
     RACE.list = ((j && j.documents) || []).map(d => Object.assign({ id:docId(d) }, fsObj(d))).filter(m => m.nick);
     RACE.state = 'ok';
     // ghép bản mới nhất của các bé trên máy này (có thể chưa kịp gửi)
-    for (const x of DB.profiles) { const m = Object.assign({ id:x.id }, memberDoc(x)); const i = RACE.list.findIndex(y => y.id === x.id); if (i >= 0) RACE.list[i] = m; else RACE.list.push(m); }
+    for (const x of DB.profiles.filter(inRace)) { const m = Object.assign({ id:x.id }, memberDoc(x)); const i = RACE.list.findIndex(y => y.id === x.id); if (i >= 0) RACE.list[i] = m; else RACE.list.push(m); }
     loadCheers();
   } catch (e) { RACE.state = 'err'; }
   if (['race','parent','home','village','visit'].includes(route.name)) render();
@@ -2955,19 +2955,70 @@ function classApply(c) {   // danh sách quà và điểm đạt bài thi dùng 
   if (!c) return; try { if (c.rewards) DB.rewards = JSON.parse(c.rewards); if (c.boss) DB.cloud.bossTW = JSON.parse(c.boss); } catch (e) {} if (c.passPct) DB.settings.passPct = c.passPct; if (c.name) DB.cloud.groupName = c.name;
 }
 const mask = fs => fs.map(f => 'updateMask.fieldPaths=' + f).join('&');
+/* tiến độ của bé đi theo bé sang mọi máy / trình duyệt:
+   mỗi lần gửi ghi dataAt; máy nào thấy trên mạng có bản mới hơn (do máy khác gửi) thì lấy về trước khi gửi tiếp. */
+const KPULLED = new Set();
+const kidScore = x => { if (!x) return -1; const pt = x.pet || {}; return (x.stars || 0) * 10 + (pt.xp || 0) + (pt.gems || 0) + (x.log || []).length + Object.keys(x.words || {}).length; };
+function kidAdopt(p, o) {   // thay tiến độ trên máy bằng bản trên mạng (giữ mã bé, link lớp)
+  let x; try { x = JSON.parse(o.data || 'null'); } catch (e) {} if (!x || !x.name) return false;
+  x.id = p.id; x.ck = p.ck; x.kDataAt = o.dataAt || 0; delete x.__t; delete x.__k;
+  if (o.set && o.setAt) { x.kSetAt = 0; kidApplySet(x, o); }
+  const i = DB.profiles.indexOf(p); if (i < 0) return false; DB.profiles[i] = x; return true;
+}
+async function kidSyncOne(p, o) {   // o: tài liệu của bé trên mạng. Trả về true nếu đã lấy bản trên mạng về máy
+  KPULLED.add(p.id);
+  if (!o || !o.data || !o.dataAt || o.dataAt === p.kDataAt) return false;   // khác dấu thời gian lần đồng bộ trước = máy khác vừa gửi
+  if (p.kDataAt == null) {   // máy này chưa đồng bộ lần nào (bản app cũ): giữ bản nhiều tiến độ hơn
+    let r; try { r = JSON.parse(o.data); } catch (e) {}
+    if (kidScore(r) < kidScore(p)) return false;   // bản trên máy nhiều hơn: lát nữa gửi lên
+  }
+  return kidAdopt(p, o);
+}
+const busyLearning = () => ['quiz','cards'].includes(route.name);
 async function kidPush(p) {
-  const f = { data:JSON.stringify(p), dataAt:Date.now() }, sj = kidSetJSON(p);
+  if (!KPULLED.has(p.id)) {   // chưa xem bản trên mạng lần nào từ lúc mở app: xem trước, tránh đè mất tiến độ máy khác
+    try { const d = await fsReq('GET', `/groups/${p.ck.g}/kids/${p.ck.k}`); if (d && await kidSyncOne(p, fsObj(d))) { save(); render(); return; } } catch (e) { return; }
+  }
+  const now = Date.now();
+  const f = { data:JSON.stringify(p), dataAt:now }, sj = kidSetJSON(p);
   if (sj !== p.kSetSent) { f.set = sj; f.setAt = Date.now(); p.kSetAt = f.setAt; p.kSetSent = sj; save(); }
   await fsReq('PATCH', `/groups/${p.ck.g}/kids/${p.ck.k}`, { fields:fsFields(f) }, '?' + mask(Object.keys(f)));
+  p.kDataAt = now; save();   // chỉ ghi nhận khi đã gửi xong
 }
-async function kidPull() {   // lấy cài đặt mới nhất giáo viên / bố mẹ vừa chỉnh
-  if (!cloudOn()) return; let changed = false;
+async function kidPull() {   // lấy tiến độ (nếu máy khác vừa học) và cài đặt mới nhất giáo viên / bố mẹ vừa chỉnh
+  if (!cloudOn() || busyLearning()) return; let changed = false;
   for (const p of DB.profiles.filter(x => x.ck)) {
-    try { const d = await fsReq('GET', `/groups/${p.ck.g}/kids/${p.ck.k}`); if (!d) continue; if (kidApplySet(p, fsObj(d))) changed = true; } catch (e) {}
+    try { const d = await fsReq('GET', `/groups/${p.ck.g}/kids/${p.ck.k}`); if (!d) continue; const o = fsObj(d);
+      if (busyLearning()) return;
+      if (await kidSyncOne(p, o)) changed = true; else { if (kidApplySet(p, o)) changed = true; if (p.kDataAt == null || kidScore(p) > 0 && !(o.dataAt > 0)) cloudPush(p); } } catch (e) {}
   }
+  if (mergeOldProfiles()) changed = true;
   const g = DB.cloud.group; if (g && DB.profiles.some(x => x.ck && x.ck.g === g)) { try { classApply(fsObj(await fsReq('GET', `/groups/${g}`))); changed = true; } catch (e) {} }
   if (changed) { save(); render(); }
 }
+/* máy có hồ sơ cũ (tạo trước khi có lớp) cùng tên với bé trong lớp: chuyển ⭐, 💎, khủng long sang hồ sơ lớp */
+const normName = n => String(n || '').trim().toLowerCase().normalize('NFC');
+function mergeOldProfiles() {
+  let did = false;
+  for (const p of DB.profiles.filter(x => x.ck)) {
+    const old = DB.profiles.find(y => !y.ck && normName(y.name) === normName(p.name));
+    if (!old) continue;
+    if (kidScore(old) > kidScore(p)) {
+      const keep = { id:p.id, ck:p.ck, grade:p.grade, promo:p.promo, assign:p.assign, lim:p.lim, kSetAt:p.kSetAt, kSetSent:p.kSetSent, kDataAt:p.kDataAt };
+      const x = Object.assign(JSON.parse(JSON.stringify(old)), keep); delete x.bk;
+      DB.profiles[DB.profiles.indexOf(p)] = x;
+      toast(`Đã chuyển ⭐ sao, 💎 đá và khủng long từ hồ sơ cũ của ${x.name} sang hồ sơ lớp 🎉`);
+    }
+    DB.oldProfiles = (DB.oldProfiles || []).concat(old).slice(-10);   // giữ bản cũ trong máy cho chắc
+    DB.profiles = DB.profiles.filter(y => y !== old); if (DB.current === old.id) DB.current = p.id;
+    if (DB.cloud.group) fsReq('DELETE', `/groups/${DB.cloud.group}/members/${old.id}`).catch(() => {});
+    did = true;
+  }
+  if (did) { save(); DB.profiles.filter(x => x.ck).forEach(x => cloudPush(x)); }
+  return did;
+}
+const inClass = () => !!DB.cloud.group && DB.profiles.some(x => x.ck && x.ck.g === DB.cloud.group);
+const inRace = x => !inClass() || (x.ck && x.ck.g === DB.cloud.group);   // lớp có giáo viên: chỉ hồ sơ của lớp mới hiện trong làng
 async function joinFromLink() {
   const m = (location.hash || '').match(/lop=([A-Za-z0-9]{6}).*be=([A-Za-z0-9]{20})/); if (!m) return;
   history.replaceState(null, '', location.pathname + location.search);
@@ -2977,8 +3028,9 @@ async function joinFromLink() {
     const d = await fsReq('GET', `/groups/${g}/kids/${k}`); if (!d) { toast('Link này không đúng hoặc bé đã bị xóa khỏi lớp. Bố mẹ hỏi lại giáo viên nhé.'); return; }
     const o = fsObj(d); classApply(fsObj(await fsReq('GET', `/groups/${g}`)));
     let x = DB.profiles.find(y => y.ck && y.ck.k === k);
-    if (!x) { x = JSON.parse(o.data || 'null') || newProfile(o.name, o.av, 2); x.id = o.pid || x.id; DB.profiles = DB.profiles.filter(y => y.id !== x.id); DB.profiles.push(x); }
-    x.ck = { g, k }; delete x.__t; kidApplySet(x, o);
+    if (!x) { x = JSON.parse(o.data || 'null') || newProfile(o.name, o.av, 2); x.id = o.pid || x.id; x.kDataAt = o.dataAt || 0; DB.profiles = DB.profiles.filter(y => y.id !== x.id); DB.profiles.push(x); }
+    else { x.ck = { g, k }; await kidSyncOne(x, o); x = DB.profiles.find(y => y.ck && y.ck.k === k); }
+    KPULLED.add(x.id); x.ck = { g, k }; delete x.__t; kidApplySet(x, o); mergeOldProfiles(); x = DB.profiles.find(y => y.ck && y.ck.k === k);
     DB.cloud.group = g; DB.current = x.id; save();
     go('home'); toast(`Chào ${x.name}! Con đã vào lớp "${DB.cloud.groupName}" 🚀`); cloudPush(x);
   } catch (e) { toast('Chưa kết nối được mạng. Bố mẹ bấm lại link sau nhé.'); }
@@ -3010,6 +3062,8 @@ async function tLoad() {   // tìm lớp của giáo viên và danh sách các b
       classApply(TEACH.cls);
       const j = await tReq('GET', `/groups/${TEACH.cls.id}/kids`, null, '?pageSize=200');
       TEACH.kids = ((j && j.documents) || []).map(d => Object.assign({ id:docId(d) }, fsObj(d))).sort((a, b) => (a.created || 0) - (b.created || 0));
+      try { const mj = await tReq('GET', `/groups/${TEACH.cls.id}/members`, null, '?pageSize=300');   // tên trong làng không thuộc bé nào của lớp (hồ sơ cũ, tạo trùng)
+        TEACH.strays = ((mj && mj.documents) || []).map(d => Object.assign({ id:docId(d) }, fsObj(d))).filter(m => !TEACH.kids.some(k => k.pid === m.id)); } catch (e) { TEACH.strays = []; }
     }
     TEACH.state = 'ok';
   } catch (e) { TEACH.state = e.message === 'login' ? '' : 'err'; }
@@ -3048,6 +3102,8 @@ function go(name, params) {
   if (name === 'visit' && params && params.id) { CHEERS.filter(c => c.from === params.id).forEach(c => { if (!DB.cloud.seen.includes(c.id)) DB.cloud.seen.push(c.id); }); DB.cloud.seen = DB.cloud.seen.slice(-200); save(); }
   if (name === 'race') { raceLoad(); const p = P(); if (p) { CHEERS.filter(c => c.to === p.id).forEach(c => { if (!DB.cloud.seen.includes(c.id)) DB.cloud.seen.push(c.id); }); DB.cloud.seen = DB.cloud.seen.slice(-200); save(); } }
   if (name === 'parent' && PTAB === 'race' && DB.cloud.group) raceLoad();
+  if (name === 'home' && Date.now() - (window.__kpT || 0) > 30000) { window.__kpT = Date.now(); setTimeout(kidPull, 0); }   // về màn chính: xem máy khác có vừa học không
+  if (name === 'arena' && typeof ARENA !== 'undefined' && ARENA.state && ARENA.state !== 'loading') setTimeout(arenaLoad, 0);   // mỗi lần vào Thách đấu lấy kết quả mới
 }
 function timeLeft() {
   const p = P(), lim = limOf(p); if (!lim || !p) return Infinity;
@@ -3094,6 +3150,11 @@ const VIEWS = {
       <div class="hero-orbit" aria-hidden="true"><span class="planet" style="width:96px"><b>123</b></span><span class="rocket">🚀</span><span class="planet p-eng" style="width:80px"><b>ABC</b></span></div>
       <h1>${adding ? 'Thêm phi hành gia mới' : 'Phi Hành Gia Nhí'}</h1>
       <p class="lead">Bay qua Hành tinh Toán và Hành tinh Tiếng Anh, nhặt sao sau mỗi bài học và đua sao cùng các bạn.</p>
+      ${cloudOn() ? `<form id="fLink" class="panel form" autocomplete="off" style="border-color:var(--sun)"><h3>🔗 Con đã có trong lớp?</h3>
+        <p class="lead" style="margin:0">Mở <b>đường link riêng của con</b> (giáo viên gửi) trên trình duyệt này, hoặc dán link vào ô dưới. Sao, đá và khủng long sẽ đi theo con. <b>Đừng tạo hồ sơ mới</b> kẻo làng có hai tên giống nhau.</p>
+        <input id="kLinkIn" class="field" placeholder="Dán link của con vào đây" style="box-sizing:border-box;width:100%">
+        <button class="btn primary" type="submit">Vào lớp</button></form>
+      <p class="label" style="text-align:center">Hoặc tạo hồ sơ mới (bé chưa có trong lớp)</p>` : ''}
       <form id="fNew" class="panel form" autocomplete="off">
         <label for="pname">Tên của con</label>
         <input id="pname" class="field" maxlength="16" placeholder="Ví dụ: Bin" required>
@@ -3150,6 +3211,8 @@ const VIEWS = {
           <select id="bwTime" class="field" style="width:auto">${['08:00','09:00','10:00','14:00','15:00','16:00','17:00','18:00','19:00','19:30','20:00','20:30','21:00'].map(v => `<option ${String(bossTW().h).padStart(2, '0') + ':' + String(bossTW().m).padStart(2, '0') === v ? 'selected' : ''}>${v}</option>`).join('')}</select>
           <select id="bwMins" class="field" style="width:auto">${[20, 30, 45, 60].map(v => `<option value="${v}" ${bossTW().mins === v ? 'selected' : ''}>${v} phút</option>`).join('')}</select>
           <button class="btn primary" data-act="tBossSave">Lưu giờ</button></div></section>
+      ${(TEACH.strays || []).length ? `<section class="panel form"><h3>🧹 Tên cũ hoặc bị trùng trong làng</h3><p class="lead">Các tên này không phải hồ sơ của bé nào trong lớp (thường là hồ sơ tạo trước khi có lớp, hoặc bé tự tạo thêm trên trình duyệt khác): <b>${TEACH.strays.map(m => esc(m.nick || '?') + (m.tot ? ` (${m.tot}⭐)` : '')).join(', ')}</b>. Xóa đi để làng không hiện một bé nhiều lần. Tiến độ của bé trong lớp không bị ảnh hưởng.</p>
+        <div class="row" style="justify-content:flex-start"><button class="btn primary" data-act="tStrayDel">Xóa ${TEACH.strays.length} tên này khỏi làng</button></div></section>` : ''}
       <div class="row"><button class="btn ghost" data-act="tRefresh">↻ Cập nhật</button></div>${out}`;
   },
   tkid() {
@@ -3784,6 +3847,11 @@ const ACT = {
   },
   tLogout: () => { DB.teach = null; T_TOKEN = null; TEACH = { state:'', cls:null, kids:[], msg:'' }; TKID = null; save(); render(); },
   tRefresh: () => { TEACH.msg = ''; tLoad(); },
+  tStrayDel: async () => {
+    const list = TEACH.strays || []; let n = 0;
+    for (const m of list) { try { await tReq('DELETE', `/groups/${TEACH.cls.id}/members/${m.id}`); n++; } catch (e) {} }
+    TEACH.strays = []; TEACH.msg = `Đã xóa ${n} tên cũ/trùng khỏi làng.`; tLoad();
+  },
   tBossSave: async () => {
     const [h, m] = $('#bwTime').value.split(':').map(Number), tw = { dow:+$('#bwDow').value, h, m, mins:+$('#bwMins').value };
     try { await tReq('PATCH', `/groups/${TEACH.cls.id}`, { fields:fsFields({ boss:JSON.stringify(tw) }) }, '?' + mask(['boss'])); DB.cloud.bossTW = tw; TEACH.cls.boss = JSON.stringify(tw); save(); TEACH.msg = `Đã lưu giờ đánh quái chung: ${twLabel(tw)}.`; render(); }
@@ -4058,11 +4126,17 @@ document.addEventListener('submit', e => {
       DB.profiles.forEach(x => cloudPush(x)); render(); raceLoad();
     }).catch(() => { CLOUD_MSG = 'Chưa tạo được nhóm. Kiểm tra mạng và cài đặt Firebase.'; render(); });
   }
+  if (e.target.id === 'fLink') {
+    const v = $('#kLinkIn').value, m = v.match(/lop=([A-Za-z0-9]{6}).*be=([A-Za-z0-9]{20})/);
+    if (!m) { toast('Link chưa đúng. Link của con có dạng …#lop=ABCDEF&be=… nhé.'); return; }
+    history.replaceState(null, '', location.pathname + location.search + `#lop=${m[1]}&be=${m[2]}`); joinFromLink(); return;
+  }
   if (e.target.id === 'fGroupJoin') {
     const code = $('#gCode').value.toUpperCase().replace(/[^A-Z0-9]/g, ''); if (code.length !== 6) { CLOUD_MSG = 'Mã nhóm có 6 chữ và số.'; render(); return; }
     CLOUD_MSG = 'Đang tìm nhóm…'; render();
     fsReq('GET', `/groups/${code}`).then(d => {
       if (!d) { CLOUD_MSG = 'Không tìm thấy nhóm có mã này.'; render(); return; }
+      const gd = fsObj(d); if (gd.admins && gd.admins.length) { CLOUD_MSG = `"${gd.name || code}" là lớp do giáo viên quản lý. Mỗi bé vào bằng link riêng giáo viên gửi (mở link trên máy này là được, sao và khủng long đi theo bé).`; render(); return; }
       DB.cloud.group = code; DB.cloud.groupName = fsObj(d).name || code; save(); CLOUD_MSG = `Đã vào nhóm "${DB.cloud.groupName}".`;
       DB.profiles.forEach(x => cloudPush(x)); render(); raceLoad();
     }).catch(() => { CLOUD_MSG = 'Chưa kết nối được mạng. Thử lại sau nhé.'; render(); });
@@ -4142,14 +4216,15 @@ const bossOf = wk => BOSSES[Math.abs(wk) % BOSSES.length];
 async function arenaLoad() {
   if (!cloudOn() || !DB.cloud.group) return;
   const p = P(), wk = weekStart(today());
-  ARENA.state = 'loading'; if (['arena','boss','duel'].includes(route.name)) render();
+  if (ARENA.state === 'loading') return;
+  if (!(ARENA.state === 'ok' && ARENA.pid === p.id)) { ARENA.state = 'loading'; if (['arena','boss','duel'].includes(route.name)) render(); }   // cùng bé: cập nhật ngầm, không nháy màn hình
   try {
     if (!RACE.list.length) await raceLoad();
     const [race, bc, kids, din, dout, last] = await Promise.all([gList('q', 'race:' + wk), gList('q', 'bossc:' + wk), gList('q', 'boss:' + wk), gList('q', 'duelto:' + p.id), gList('q2', 'duelfrom:' + p.id), gList('q', 'race:' + (wk - 7))]);
     ARENA.race = race.sort((a, b) => b.best - a.best); ARENA.last = last.sort((a, b) => b.best - a.best);
     ARENA.boss = bc[0] || null; ARENA.kids = kids; ARENA.duIn = din; ARENA.duOut = dout;
     if (!ARENA.boss) { const n = Math.max(3, RACE.list.length); ARENA.boss = { hp:n * BOSS_HP_KID, n }; gPut('boss-' + wk, 'boss', 'bossc:' + wk, ARENA.boss).catch(() => {}); }
-    ARENA.state = 'ok'; arenaClaims();
+    ARENA.state = 'ok'; ARENA.pid = p.id; arenaClaims();
   } catch (e) { ARENA.state = 'err'; }
   if (['arena','boss','duel','home'].includes(route.name)) render();
 }
@@ -4176,7 +4251,8 @@ Object.assign(VIEWS, {
   arena() {
     const p = P(), gd = gData(), wk = weekStart(today());
     if (!cloudOn() || !DB.cloud.group) return '<p class="panel lead">Bé cần ở trong lớp (mở bằng link giáo viên gửi) thì mới vào Thách đấu được.</p>';
-    if (ARENA.state !== 'ok' && ARENA.state !== 'loading') { setTimeout(arenaLoad, 0); return '<p class="panel lead">Đang mở đấu trường… 🚀</p>'; }
+    if (ARENA.state === 'err') return `<p class="panel lead">Chưa mở được đấu trường. Kiểm tra mạng, hoặc nhờ bố mẹ báo giáo viên (có thể quy tắc Firebase chưa cập nhật).</p><div class="row"><button class="btn primary" data-act="arenaReload">↻ Thử lại</button></div>`;
+    if (ARENA.state !== 'ok') { if (!ARENA.state) setTimeout(arenaLoad, 0); return '<p class="panel lead">Đang mở đấu trường… 🚀</p>'; }
     const runs = (gd.raceRuns[wk] || []).length, my = ARENA.race.find(r => r.pid === p.id), h = bossHP(), [be, bn] = bossOf(wk);
     const inv = ARENA.duIn.filter(d => d.st === 'wait' && today() - d.d <= 1).length;
     return `${ARENA.msg ? `<p class="cheer-in" style="white-space:pre-line">${esc(ARENA.msg)}</p>` : ''}
@@ -4194,7 +4270,7 @@ Object.assign(VIEWS, {
   },
   boss() {
     const p = P(), gd = gData(), wk = weekStart(today()), h = bossHP(), [be, bn] = bossOf(wk), t = today();
-    if (!h) { setTimeout(arenaLoad, 0); return '<p class="panel lead">Đang tìm quái vật…</p>'; }
+    if (!h) { if (ARENA.state === 'err') return '<p class="panel lead">Chưa tìm được quái vật, kiểm tra mạng rồi thử lại nhé.</p><div class="row"><button class="btn primary" data-act="arenaReload">↻ Thử lại</button></div>'; if (ARENA.state !== 'loading') setTimeout(arenaLoad, 0); return '<p class="panel lead">Đang tìm quái vật…</p>'; }
     const used = gd.boss.d === t ? gd.boss.secs : 0, left = Math.max(0, BOSS_SECS - used);
     const kids = ARENA.kids.slice().sort((a, b) => (b.s1 + b.s2) - (a.s1 + a.s2));
     const btn = h.left <= 0 ? '<p class="cheer-in">🎉 Quái vật đã bị hạ! Mỗi bạn tham gia nhận 30 💎 và đồ hiếm cho khủng long (xem trong Cửa hàng).</p>'
@@ -4285,6 +4361,22 @@ setInterval(() => {
   if (++tick % 15 === 0) save();
 }, 1000);
 window.addEventListener('pagehide', save);
+
+/* tự cập nhật: khi trang trên mạng đã có bản mới (APP_VER khác) thì tự mở lại một lần.
+   MỖI LẦN SỬA APP NHỚ ĐỔI APP_VER (ví dụ thêm ngày giờ) để máy các bé tự lấy bản mới. */
+const APP_VER = '2026-12-01-sync';
+async function checkUpdate() {
+  try {
+    if (location.protocol !== 'https:' || !/github\.io$/.test(location.hostname) || ['quiz','cards'].includes(route.name)) return;
+    const h = await fetch(location.pathname + '?nc=' + Date.now(), { cache:'no-store' }).then(r => r.ok ? r.text() : '');
+    const m = h.match(/const APP_VER = '([^']+)'/);
+    if (!m || m[1] === APP_VER || sessionStorage.getItem('phgn-upd') === m[1]) return;
+    sessionStorage.setItem('phgn-upd', m[1]); save();
+    location.replace(location.pathname + '?v=' + encodeURIComponent(m[1]) + location.hash);
+  } catch (e) {}
+}
+setTimeout(checkUpdate, 2500);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) setTimeout(checkUpdate, 500); });
 
 /* starfield */
 (() => { let h = ''; for (let i = 0; i < 70; i++) { const s = (Math.random() * 2 + 1).toFixed(1); h += `<i style="left:${(Math.random() * 100).toFixed(2)}%;top:${(Math.random() * 100).toFixed(2)}%;width:${s}px;height:${s}px;animation-delay:${(Math.random() * 4).toFixed(2)}s"></i>`; } $('.sky').innerHTML = h; })();
