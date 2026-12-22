@@ -543,6 +543,34 @@ select.field{min-height:46px;font-size:17px;width:auto;padding:6px 10px}
 .fl b{font-size:13px;color:#0d2a12;background:rgba(255,255,255,.7);border-radius:8px;padding:0 6px;margin-top:4px;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .fl.bud{opacity:.7}
 @media (prefers-reduced-motion: reduce){.bf,.fishb,.bf .wing,.rain line,.snow circle,.ffly,.cloudmv,.trs text{animation:none}}
+/* cờ vua */
+.cboard{display:grid;grid-template-columns:repeat(8,1fr);width:100%;max-width:min(520px,calc(100vh - 260px));margin:0 auto;aspect-ratio:1;border-radius:12px;overflow:hidden;border:4px solid #6b4423;box-shadow:0 8px 0 rgba(0,0,0,.25)}
+.csq{position:relative;border:0;padding:0;margin:0;aspect-ratio:1;display:flex;align-items:center;justify-content:center;font:inherit;cursor:pointer}
+.csq.lt{background:#f3dfb8}.csq.dk{background:#b98552}
+.csq.lastm{box-shadow:inset 0 0 0 100px rgba(255,226,80,.38)}
+.csq.sel{box-shadow:inset 0 0 0 100px rgba(80,200,120,.55)}
+.csq.chk{box-shadow:inset 0 0 0 100px rgba(255,70,70,.6)}
+.csq.hint{box-shadow:inset 0 0 0 100px rgba(255,210,40,.8);animation:jpulse 1s ease-in-out infinite}
+.csq.dot::after{content:'';position:absolute;width:30%;height:30%;border-radius:50%;background:rgba(30,120,60,.55)}
+.csq.cap::after{content:'';position:absolute;inset:6%;border-radius:50%;border:4px solid rgba(30,120,60,.6)}
+.csq .pc{font-size:min(9.5vw,52px);line-height:1;position:relative;z-index:1}
+.pc{font-family:"Segoe UI Symbol","DejaVu Sans","Noto Sans Symbols 2","Apple Symbols",serif;font-variant-emoji:text}
+.pc.w{color:#fffdf5;-webkit-text-stroke:1.4px #2a1d10;text-shadow:0 2px 0 rgba(0,0,0,.25)}
+.pc.b{color:#1d1b25;-webkit-text-stroke:.6px #000;text-shadow:0 2px 0 rgba(255,255,255,.2)}
+.csq .rk,.csq .fl{position:absolute;font-style:normal;font-size:10px;font-weight:800;opacity:.6;color:#3b2611}
+.csq .rk{left:2px;top:1px}.csq .fl{right:3px;bottom:0}
+.cplayer{display:flex;justify-content:space-between;align-items:center;gap:8px;margin:6px 2px;font-size:16px}
+.cplayer .capt{font-size:18px;letter-spacing:-2px;max-width:55%;text-align:right;overflow:hidden}
+.cstat{text-align:center;font-weight:800;font-size:18px;margin:10px 0;background:var(--panel);border-radius:16px;padding:10px}
+.cstat.done{background:var(--sun);color:#2b1d00}
+.cpulist{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.cinv{display:flex;flex-wrap:wrap;align-items:center;gap:8px;background:var(--space-2);border:2px solid var(--sun);border-radius:14px;padding:8px 10px;margin:6px 0}
+.cinv span{flex:1 1 160px}
+.cinv.wait{border-color:var(--eng)}
+.clist{display:flex;flex-direction:column;gap:6px;margin-top:6px}
+.crow{display:flex;align-items:center;gap:10px;background:var(--space-2);border-radius:14px;padding:8px 10px}
+.crow .av{font-size:28px}.crow .nm{flex:1;display:flex;flex-direction:column}.crow .nm small{color:var(--muted);font-weight:700}
+.howto{display:grid;grid-template-columns:1fr;gap:4px}.howto span{display:flex;gap:8px;align-items:center}.howto b{font-size:26px;width:32px;text-align:center}
 /* thách đấu */
 .ghud{display:flex;flex-direction:column;gap:6px;margin-bottom:8px}
 .ghud .qmeta{font-size:17px;font-weight:800}
@@ -3016,13 +3044,19 @@ function memberDoc(p) {
     dino: pt.stage < 0 ? 'egg' : pt.species, ds:Math.max(-1, pt.stage), up:Date.now(), pet:petSnap(p), lv:weekLikes(p) };
 }
 function cloudSync(p) { if (!cloudOn() || !p) return; clearTimeout(syncT); syncT = setTimeout(() => cloudPush(p), 600); }
+/* gửi lời cổ vũ / tim / món ăn; kèm uid người gửi (quy tắc cũ chưa có uid thì gửi lại không kèm) */
+async function cheerPost(f) {
+  const path = `/groups/${DB.cloud.group}/cheers`; await fbAuth();
+  try { return await fsReq('POST', path, { fields:fsFields(Object.assign({}, f, DB.cloud.uid ? { uid:DB.cloud.uid } : {})) }); }
+  catch (e) { if (e.status !== 403 || !DB.cloud.uid) throw e; return fsReq('POST', path, { fields:fsFields(f) }); }
+}
 async function cloudPush(p, force) {
   if (!cloudOn() || !p || p.__t || !DB.profiles.includes(p)) return false;   // bản xem ở Phòng giáo viên (hoặc hồ sơ vừa được thay) không bao giờ ghi đè tiến độ của bé
   try {
     if (DB.cloud.group && inRace(p)) {
-      const doc = memberDoc(p);
+      await fbAuth(); const doc = memberDoc(p); if (DB.cloud.uid) doc.uid = DB.cloud.uid;   // uid: chỉ máy này (hoặc giáo viên) mới xóa được tên này
       try { await fsReq('PATCH', `/groups/${DB.cloud.group}/members/${p.id}`, { fields:fsFields(doc) }); }
-      catch (e) { if (e.status !== 403) throw e; delete doc.pet; delete doc.lv;   // quy tắc Firebase cũ chưa cho dữ liệu làng: vẫn gửi điểm thi đua
+      catch (e) { if (e.status !== 403) throw e; delete doc.pet; delete doc.lv; delete doc.uid;   // quy tắc Firebase cũ chưa cho dữ liệu làng: vẫn gửi điểm thi đua
         await fsReq('PATCH', `/groups/${DB.cloud.group}/members/${p.id}`, { fields:fsFields(doc) }); }
     }
     if (p.ck) await kidPush(p);   // bé thuộc lớp: tiến độ lưu thẳng vào lớp, không cần mã sao lưu riêng
@@ -3409,6 +3443,7 @@ const VIEWS = {
       ${planets}
       ${race}
       ${dinoBanner(p)}
+      <button class="racecard" data-act="go" data-arg="chess" style="margin-top:10px"><span class="emo">♟️</span><span><b>Phòng cờ vua</b><small>Đấu với bạn · Khủng long máy · Bài tập chiếu hết</small></span></button>
       <div class="mini-row">
         <button class="mini" data-act="go" data-arg="stars"><span class="mini-ic">🌌</span><span><b>Chòm sao từ vựng</b><small>${due ? `${due} từ đến hạn ôn` : 'Xem các từ đã học'}</small></span></button>
         <button class="mini" data-act="go" data-arg="rewards"><span class="mini-ic">🏅</span><span><b>Quà của bố mẹ</b><small>⭐ ${avail(p)} sao · ${p.badges.length}/${BADGES.length} huy hiệu</small></span></button>
@@ -4021,7 +4056,7 @@ const ACT = {
     const p = P(), m = RACE.list.find(x => x.id === route.id), key = `h${today()}:${p.id}:${route.id}`;
     if (!m || DB.cloud.sent[key]) return;
     DB.cloud.sent[key] = 1; save(); render(); burst($('.room'), 30); tone([784, 1047]);
-    try { await fsReq('POST', `/groups/${DB.cloud.group}/cheers`, { fields:fsFields({ from:p.id, fn:String(p.name).slice(0, 16), to:m.id, e:'❤️', t:Date.now(), k:'heart', f:'' }) }); toast(`Đã thả tim cho khủng long của ${m.nick} ❤️`); }
+    try { await cheerPost({ from:p.id, fn:String(p.name).slice(0, 16), to:m.id, e:'❤️', t:Date.now(), k:'heart', f:'' }); toast(`Đã thả tim cho khủng long của ${m.nick} ❤️`); }
     catch (e) { delete DB.cloud.sent[key]; save(); render(); toast('Chưa gửi được, con thử lại sau nhé'); }
   },
   giftFood: async a => {
@@ -4029,7 +4064,7 @@ const ACT = {
     if (!m || DB.cloud.sent[key] || !pt.food[k]) return;
     DB.cloud.sent[key] = 1; pt.food[k]--;
     try {
-      await fsReq('POST', `/groups/${DB.cloud.group}/cheers`, { fields:fsFields({ from:p.id, fn:String(p.name).slice(0, 16), to:m.id, e:FOOD[k].e, t:Date.now(), k:'food', f:k }) });
+      await cheerPost({ from:p.id, fn:String(p.name).slice(0, 16), to:m.id, e:FOOD[k].e, t:Date.now(), k:'food', f:k });
       pt.gifted = (pt.gifted || 0) + 1;
       if (pt.giftDay !== t) { pt.giftDay = t; pt.giftGems = 0; }
       let msg = `Đã tặng ${FOOD[k].e} cho khủng long của ${m.nick}!`;
@@ -4062,7 +4097,7 @@ const ACT = {
     DB.cloud.sent[key] = e; CHEER_OPEN = null;
     for (const k of Object.keys(DB.cloud.sent)) if (+k.split(':')[0].replace(/^[hf]/, '') < today() - 3) delete DB.cloud.sent[k];
     save(); render(); tone([784, 1047]);
-    try { await fsReq('POST', `/groups/${DB.cloud.group}/cheers`, { fields:fsFields({ from:p.id, fn:String(p.name).slice(0, 16), to, e, t:Date.now() }) }); toast('Đã gửi lời cổ vũ ' + e); }
+    try { await cheerPost({ from:p.id, fn:String(p.name).slice(0, 16), to, e, t:Date.now() }); toast('Đã gửi lời cổ vũ ' + e); }
     catch (err) { delete DB.cloud.sent[key]; save(); render(); toast('Chưa gửi được, con thử lại sau nhé'); }
   },
   groupLeave: () => {
@@ -4075,7 +4110,7 @@ const ACT = {
     if (ARM !== 'memberDel:' + a) { ARM = 'memberDel:' + a; render(); return; }
     ARM = null;
     try { await fsReq('DELETE', `/groups/${DB.cloud.group}/members/${a}`); RACE.list = RACE.list.filter(m => m.id !== a); CLOUD_MSG = 'Đã xóa khỏi nhóm.'; }
-    catch (e) { CLOUD_MSG = 'Chưa xóa được (mất mạng?).'; }
+    catch (e) { CLOUD_MSG = e && e.status === 403 ? 'Chỉ giáo viên (trong Phòng giáo viên) mới xóa được tên của bạn khác.' : 'Chưa xóa được (mất mạng?).'; }
     render();
   },
   backupNow: async () => {
@@ -5209,6 +5244,406 @@ ACT.fDino = a => {
   else say([[pick(['Hello!', 'Hi, friend!', 'Let\'s play!']), 'en']]);
 };
 
+/* ---------- luật cờ vua (đủ: nhập thành, bắt tốt qua đường, phong cấp, chiếu, chiếu hết, hòa) ---------- */
+const CH = (() => {
+  const N = -8, S = 8, E = 1, W = -1;
+  const col = i => i & 7, row = i => i >> 3;
+  const isW = p => p >= 'A' && p <= 'Z', isB = p => p >= 'a' && p <= 'z';
+  const own = (p, t) => p !== '.' && (t === 'w' ? isW(p) : isB(p));
+  const sq = s => (8 - +s[1]) * 8 + (s.charCodeAt(0) - 97);
+  const name = i => String.fromCharCode(97 + col(i)) + (8 - row(i));
+  function parse(fen) {
+    const [pl, t, c, ep, h, n] = fen.trim().split(/\s+/), b = [];
+    pl.split('/').forEach(r => { for (const ch of r) { if (/\d/.test(ch)) for (let k = 0; k < +ch; k++) b.push('.'); else b.push(ch); } });
+    return { b, t:t || 'w', c:c && c !== '-' ? c : '', ep:ep && ep !== '-' ? sq(ep) : -1, h:+h || 0, n:+n || 1 };
+  }
+  function fen(s, short) {
+    let out = '';
+    for (let r = 0; r < 8; r++) { let e = 0; for (let f = 0; f < 8; f++) { const p = s.b[r * 8 + f]; if (p === '.') e++; else { if (e) out += e; e = 0; out += p; } } if (e) out += e; if (r < 7) out += '/'; }
+    out += ` ${s.t} ${s.c || '-'} ${s.ep >= 0 ? name(s.ep) : '-'}`;
+    return short ? out : out + ` ${s.h} ${s.n}`;
+  }
+  const KN = [[-2, -1], [-2, 1], [-1, -2], [-1, 2], [1, -2], [1, 2], [2, -1], [2, 1]];
+  const KG = [[-1, -1], [-1, 0], [-1, 1], [0, -1], [0, 1], [1, -1], [1, 0], [1, 1]];
+  const DIAG = [[-1, -1], [-1, 1], [1, -1], [1, 1]], ORTH = [[-1, 0], [1, 0], [0, -1], [0, 1]];
+  const at = (r, f) => r >= 0 && r < 8 && f >= 0 && f < 8 ? r * 8 + f : -1;
+  function attacked(b, i, by) {   // ô i có bị bên "by" tấn công không
+    const r = row(i), f = col(i), up = by === 'w' ? 1 : -1;
+    for (const df of [-1, 1]) { const j = at(r + up, f + df); if (j >= 0 && b[j] === (by === 'w' ? 'P' : 'p')) return true; }
+    for (const [dr, df] of KN) { const j = at(r + dr, f + df); if (j >= 0 && b[j] === (by === 'w' ? 'N' : 'n')) return true; }
+    for (const [dr, df] of KG) { const j = at(r + dr, f + df); if (j >= 0 && b[j] === (by === 'w' ? 'K' : 'k')) return true; }
+    const slide = (dirs, set) => { for (const [dr, df] of dirs) { let rr = r + dr, ff = f + df; while (rr >= 0 && rr < 8 && ff >= 0 && ff < 8) { const p = b[rr * 8 + ff]; if (p !== '.') { if (own(p, by) && set.includes(p.toUpperCase())) return true; break; } rr += dr; ff += df; } } return false; };
+    return slide(DIAG, 'BQ') || slide(ORTH, 'RQ');
+  }
+  const kingSq = (b, t) => b.indexOf(t === 'w' ? 'K' : 'k');
+  const inCheck = s => attacked(s.b, kingSq(s.b, s.t), s.t === 'w' ? 'b' : 'w');
+  function pseudo(s) {
+    const b = s.b, t = s.t, ms = [], opp = t === 'w' ? 'b' : 'w';
+    for (let i = 0; i < 64; i++) {
+      const p = b[i]; if (!own(p, t)) continue;
+      const r = row(i), f = col(i), P = p.toUpperCase();
+      const add = (j, extra) => { const c = b[j]; if (c !== '.' && own(c, t)) return; ms.push(Object.assign({ f:i, t:j, p, c }, extra || {})); };
+      if (P === 'P') {
+        const d = t === 'w' ? -1 : 1, start = t === 'w' ? 6 : 1, last = t === 'w' ? 0 : 7;
+        const one = at(r + d, f);
+        const push = (j, cap) => { if (row(j) === last) ['Q', 'R', 'B', 'N'].forEach(q => ms.push({ f:i, t:j, p, c:cap, pr:t === 'w' ? q : q.toLowerCase() })); else ms.push({ f:i, t:j, p, c:cap }); };
+        if (one >= 0 && b[one] === '.') { push(one, '.'); const two = at(r + 2 * d, f); if (r === start && b[two] === '.') ms.push({ f:i, t:two, p, c:'.', dbl:true }); }
+        for (const df of [-1, 1]) { const j = at(r + d, f + df); if (j < 0) continue; if (b[j] !== '.' && own(b[j], opp)) push(j, b[j]); else if (j === s.ep) ms.push({ f:i, t:j, p, c:t === 'w' ? 'p' : 'P', ep:true }); }
+      } else if (P === 'N' || P === 'K') {
+        for (const [dr, df] of (P === 'N' ? KN : KG)) { const j = at(r + dr, f + df); if (j >= 0) add(j); }
+        if (P === 'K') {
+          const home = t === 'w' ? 60 : 4, K = t === 'w' ? 'K' : 'k', Q = t === 'w' ? 'Q' : 'q';
+          if (i === home && !attacked(b, i, opp)) {
+            if (s.c.includes(K) && b[i + 1] === '.' && b[i + 2] === '.' && b[i + 3] === (t === 'w' ? 'R' : 'r') && !attacked(b, i + 1, opp) && !attacked(b, i + 2, opp)) ms.push({ f:i, t:i + 2, p, c:'.', cs:'k' });
+            if (s.c.includes(Q) && b[i - 1] === '.' && b[i - 2] === '.' && b[i - 3] === '.' && b[i - 4] === (t === 'w' ? 'R' : 'r') && !attacked(b, i - 1, opp) && !attacked(b, i - 2, opp)) ms.push({ f:i, t:i - 2, p, c:'.', cs:'q' });
+          }
+        }
+      } else {
+        const dirs = P === 'B' ? DIAG : P === 'R' ? ORTH : DIAG.concat(ORTH);
+        for (const [dr, df] of dirs) { let rr = r + dr, ff = f + df; while (rr >= 0 && rr < 8 && ff >= 0 && ff < 8) { const j = rr * 8 + ff, c = b[j]; if (c === '.') ms.push({ f:i, t:j, p, c }); else { if (!own(c, t)) ms.push({ f:i, t:j, p, c }); break; } rr += dr; ff += df; } }
+      }
+    }
+    return ms;
+  }
+  function make(s, m) {
+    const b = s.b.slice(), t = s.t;
+    b[m.t] = m.pr || m.p; b[m.f] = '.';
+    if (m.ep) b[m.t + (t === 'w' ? 8 : -8)] = '.';
+    if (m.cs === 'k') { b[m.f + 1] = b[m.f + 3]; b[m.f + 3] = '.'; }
+    if (m.cs === 'q') { b[m.f - 1] = b[m.f - 4]; b[m.f - 4] = '.'; }
+    let c = s.c;
+    const strip = ch => { c = c.replace(ch, ''); };
+    if (m.p === 'K') { strip('K'); strip('Q'); } if (m.p === 'k') { strip('k'); strip('q'); }
+    [[63, 'K'], [56, 'Q'], [7, 'k'], [0, 'q']].forEach(([i, ch]) => { if (m.f === i || m.t === i) strip(ch); });
+    return { b, t:t === 'w' ? 'b' : 'w', c, ep:m.dbl ? (m.f + m.t) / 2 : -1, h:(m.p.toUpperCase() === 'P' || m.c !== '.') ? 0 : s.h + 1, n:s.n + (t === 'b' ? 1 : 0) };
+  }
+  function legal(s) { const ms = []; for (const m of pseudo(s)) { const n = make(s, m); if (!attacked(n.b, kingSq(n.b, s.t), n.t)) ms.push(m); } return ms; }
+  const uci = m => name(m.f) + name(m.t) + (m.pr ? m.pr.toLowerCase() : '');
+  function fromUci(s, u) { return legal(s).find(m => uci(m) === u) || null; }
+  function insufficient(b) {
+    const ps = b.filter(p => p !== '.' && p.toUpperCase() !== 'K');
+    if (!ps.length) return true;
+    return ps.length === 1 && 'BN'.includes(ps[0].toUpperCase());
+  }
+  /* trạng thái ván: null (đang chơi) hoặc { res:'1-0'|'0-1'|'1/2', why } */
+  function status(s, reps) {
+    const L = legal(s);
+    if (!L.length) return inCheck(s) ? { res:s.t === 'w' ? '0-1' : '1-0', why:'mate' } : { res:'1/2', why:'stalemate' };
+    if (insufficient(s.b)) return { res:'1/2', why:'material' };
+    if (s.h >= 100) return { res:'1/2', why:'fifty' };
+    if (reps && reps >= 3) return { res:'1/2', why:'repeat' };
+    return null;
+  }
+  /* ---------- Khủng long máy ---------- */
+  const VAL = { P:100, N:320, B:330, R:500, Q:900, K:0 };
+  const PST = {
+    P:[0,0,0,0,0,0,0,0,50,50,50,50,50,50,50,50,10,10,20,30,30,20,10,10,5,5,10,25,25,10,5,5,0,0,0,20,20,0,0,0,5,-5,-10,0,0,-10,-5,5,5,10,10,-20,-20,10,10,5,0,0,0,0,0,0,0,0],
+    N:[-50,-40,-30,-30,-30,-30,-40,-50,-40,-20,0,0,0,0,-20,-40,-30,0,10,15,15,10,0,-30,-30,5,15,20,20,15,5,-30,-30,0,15,20,20,15,0,-30,-30,5,10,15,15,10,5,-30,-40,-20,0,5,5,0,-20,-40,-50,-40,-30,-30,-30,-30,-40,-50],
+    B:[-20,-10,-10,-10,-10,-10,-10,-20,-10,0,0,0,0,0,0,-10,-10,0,5,10,10,5,0,-10,-10,5,5,10,10,5,5,-10,-10,0,10,10,10,10,0,-10,-10,10,10,10,10,10,10,-10,-10,5,0,0,0,0,5,-10,-20,-10,-10,-10,-10,-10,-10,-20],
+    R:[0,0,0,0,0,0,0,0,5,10,10,10,10,10,10,5,-5,0,0,0,0,0,0,-5,-5,0,0,0,0,0,0,-5,-5,0,0,0,0,0,0,-5,-5,0,0,0,0,0,0,-5,-5,0,0,0,0,0,0,-5,0,0,0,5,5,0,0,0],
+    Q:[-20,-10,-10,-5,-5,-10,-10,-20,-10,0,0,0,0,0,0,-10,-10,0,5,5,5,5,0,-10,-5,0,5,5,5,5,0,-5,0,0,5,5,5,5,0,-5,-10,5,5,5,5,5,0,-10,-10,0,5,0,0,0,0,-10,-20,-10,-10,-5,-5,-10,-10,-20],
+    K:[-30,-40,-40,-50,-50,-40,-40,-30,-30,-40,-40,-50,-50,-40,-40,-30,-30,-40,-40,-50,-50,-40,-40,-30,-30,-40,-40,-50,-50,-40,-40,-30,-20,-30,-30,-40,-40,-30,-30,-20,-10,-20,-20,-20,-20,-20,-20,-10,20,20,0,0,0,0,20,20,20,30,10,0,0,10,30,20],
+  };
+  function evalW(b) {   // điểm theo góc nhìn quân Trắng
+    let v = 0;
+    for (let i = 0; i < 64; i++) { const p = b[i]; if (p === '.') continue; const P = p.toUpperCase(); if (isW(p)) v += VAL[P] + PST[P][i]; else v -= VAL[P] + PST[P][(7 - row(i)) * 8 + col(i)]; }
+    return v;
+  }
+  const order = ms => ms.sort((a, b) => (b.c !== '.' ? VAL[b.c.toUpperCase()] * 10 - VAL[b.p.toUpperCase()] : 0) + (b.pr ? 800 : 0) - ((a.c !== '.' ? VAL[a.c.toUpperCase()] * 10 - VAL[a.p.toUpperCase()] : 0) + (a.pr ? 800 : 0)));
+  let nodes = 0;
+  function qs(s, a, bt, d) {
+    const stand = (s.t === 'w' ? 1 : -1) * evalW(s.b); nodes++;
+    if (stand >= bt || d <= 0) return stand; if (stand > a) a = stand;
+    for (const m of order(legal(s).filter(m => m.c !== '.'))) { const v = -qs(make(s, m), -bt, -a, d - 1); if (v >= bt) return v; if (v > a) a = v; }
+    return a;
+  }
+  function nega(s, d, a, bt, qd) {
+    nodes++;
+    const L = legal(s);
+    if (!L.length) return inCheck(s) ? -100000 - d : 0;
+    if (d <= 0) return qd ? qs(s, a, bt, qd) : (s.t === 'w' ? 1 : -1) * evalW(s.b);
+    for (const m of order(L)) { const v = -nega(make(s, m), d - 1, -bt, -a, qd); if (v >= bt) return v; if (v > a) a = v; }
+    return a;
+  }
+  /* lv: 1 dễ, 2 vừa, 3 khó */
+  function best(s, lv) {
+    const L = order(legal(s)); if (!L.length) return null;
+    const depth = lv >= 3 ? 3 : lv === 2 ? 2 : 1, noise = lv >= 3 ? 8 : lv === 2 ? 30 : 160, qd = lv >= 3 ? 3 : lv === 2 ? 1 : 0;
+    if (lv === 1 && Math.random() < .3) return L[Math.floor(Math.random() * L.length)];
+    let bestM = L[0], bv = -Infinity; nodes = 0;
+    for (const m of L) { const v = -nega(make(s, m), depth - 1, -Infinity, Infinity, qd) + (Math.random() - .5) * noise; if (v > bv) { bv = v; bestM = m; } }
+    return bestM;
+  }
+  function perft(s, d) { if (!d) return 1; let n = 0; for (const m of legal(s)) n += perft(make(s, m), d - 1); return n; }
+  return { parse, fen, legal, make, uci, fromUci, status, inCheck, best, perft, name, sq, attacked, kingSq, START:'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1' };
+})();
+
+/* ========== PHÒNG CỜ VUA ==========
+   Đấu với bạn trong lớp (cả hai cùng vào, nước đi hiện sau 1–2 giây), đấu với Khủng long máy (3 mức),
+   bài tập chiếu hết 1 nước. Chơi tự do: không cần học trước, không tính giờ học. Chỉ thưởng 💎 nhỏ, không cho ⭐.
+   Firebase: groups/{lớp}/chess/{id}  – 'lob-{bé}' (đang ở phòng cờ) và 'm-…' (ván đấu). */
+const CHESS_PUZ = ["1k6/8/1K6/8/8/8/7R/8 w - -","5k2/3Kpp2/8/8/8/8/1Q6/8 w - -","4k3/8/5K2/8/6Q1/1B6/8/8 w - -","8/1Q6/7k/8/8/2K5/8/6R1 w - -","k1K5/8/8/2R2R2/8/8/8/8 w - -","7k/8/1R3K2/8/8/3B4/8/8 w - -","3k4/1R6/8/8/8/8/8/4K2R w - -","8/3R4/7k/8/6K1/3R4/8/8 w - -","7k/6pp/4K3/7Q/8/8/8/8 w - -","1k6/4Q3/8/8/7R/3K4/8/8 w - -","2k5/8/1Q6/8/8/8/8/KB6 w - -","3k4/R7/8/1R6/1K6/8/8/8 w - -","k7/8/8/4KQ2/8/6n1/5B2/8 w - -","4k3/2RpppK1/8/8/8/8/8/8 w - -","7k/6pp/3K4/7Q/7n/8/8/8 w - -","2k5/1ppp4/8/8/8/8/3K2Q1/8 w - -","1k6/ppp5/8/2Q5/8/8/8/7K w - -","7k/7p/8/6K1/7Q/8/8/1B6 w - -","4k3/3ppp2/8/5K2/8/R7/8/8 w - -","6k1/5ppp/8/8/4K3/8/8/2R5 w - -","2k5/8/3Kn1N1/8/Q7/8/8/8 w - -","3k4/2ppp3/2Q5/8/6K1/8/8/8 w - -","6k1/5ppp/1K6/8/8/3Q4/8/8 w - -","5k2/4ppp1/8/7K/8/3R4/8/8 w - -","r6k/8/7K/5Q2/8/7N/8/8 w - -","6k1/5ppp/8/8/2K5/8/8/Q7 w - -","4k3/3ppp2/8/2K5/8/5Q2/8/8 w - -","1B5k/7p/4Q3/8/K7/8/8/8 w - -","k7/pp4R1/8/8/8/8/8/N5K1 w - -","k7/pp3K2/8/8/8/8/1Q4N1/8 w - -","k6N/pp6/8/8/8/8/8/3KQ3 w - -","7k/K5pp/8/6Q1/2B5/8/8/8 w - -","5k2/1K2pp2/8/8/8/7R/8/6R1 w - -","6k1/5pp1/8/8/6Q1/8/1B6/3K4 w - -","7k/6pp/4B3/8/3Q4/1K6/8/8 w - -","k7/pp6/7B/1Q4K1/8/8/8/8 w - -","1k6/ppp5/8/8/K7/N1Q5/8/8 w - -","4k3/3ppp2/8/1K6/7R/8/8/3R4 w - -","4k3/3ppp2/5R2/4K3/R7/8/8/8 w - -","4k3/1K1ppp2/6Q1/B7/8/8/8/8 w - -","4k3/1R1ppp2/8/8/8/8/2K5/5N2 w - -","6k1/5ppp/8/8/2KR2N1/8/8/8 w - -","4k3/KR1ppp2/8/8/8/5R2/8/8 w - -","6k1/5ppp/8/2K5/2Q5/8/8/1R6 w - -","1k6/ppp5/8/5B2/8/8/6Q1/5K2 w - -","2k5/1ppp4/8/8/8/8/8/1K1Q2Q1 w - -","5k2/3Kppp1/8/8/8/2R5/N7/8 w - -","6k1/5ppp/8/5Q2/6K1/5B2/8/8 w - -","5k2/NR2ppp1/8/8/8/8/5K2/8 w - -","6kn/R7/1K6/4R3/8/8/3B4/8 w - -","NK4k1/5ppp/8/8/6Q1/8/8/8 w - -","k7/pp1R4/8/8/b7/8/8/K2B4 w - -","4k3/3ppp1R/8/8/7R/7K/8/8 w - -","1k6/pppR4/1R3K2/8/8/8/8/8 w - -","5k2/4ppp1/8/8/1R6/2B2K2/8/8 w - -","3k4/2ppp3/8/8/2B5/8/8/KQ6 w - -","2k5/1ppp1R2/8/8/8/4K3/2B5/8 w - -","2k5/1ppp4/2N5/8/8/2K5/8/6Q1 w - -","4k3/1n1ppp1N/8/8/8/1KQ5/8/8 w - -","6k1/5ppp/8/8/1RK5/3R3b/8/8 w - -"];
+const CHESS_REW = { win:10, draw:7, lose:5, day:3 };          // ván với bạn: tối đa 3 ván có thưởng mỗi ngày
+const CPU_LV = { 1:{ name:'Bé Trứng', e:'🥚', gems:2, desc:'Mới tập chơi' }, 2:{ name:'Tốc long', e:'🦖', gems:4, desc:'Chơi khá' }, 3:{ name:'Bạo chúa', e:'👑', gems:8, desc:'Rất khó' } };
+const GLYPH = { k:'♚', q:'♛', r:'♜', b:'♝', n:'♞', p:'♟' };
+const PNAME = { K:'Vua', Q:'Hậu', R:'Xe', B:'Tượng', N:'Mã', P:'Tốt' };
+BADGES.push({ id:'chess', e:'♟️', name:'Kỳ thủ nhí', desc:'Thắng một ván cờ với bạn hoặc với Khủng long máy mức Vừa' });
+
+function chessData(p) {
+  if (!p.chess || typeof p.chess !== 'object') p.chess = {};
+  const c = p.chess;
+  if (!c.done) c.done = {}; if (!c.puz) c.puz = []; c.w = c.w || 0; c.d = c.d || 0; c.l = c.l || 0; c.cpu = c.cpu || {};
+  const t = today(); if (c.day !== t) { c.day = t; c.nf = 0; c.np = 0; c.nc = 0; }
+  return c;
+}
+let CG = null, CPOLL = null;                     // ván đang mở
+const CL = { list:[], inv:[], mine:[], wait:null, msg:'', state:'', lastLob:0, lastList:0 };
+const sqName = i => CH.name(i);
+const pieceHTML = p => p === '.' ? '' : `<span class="pc ${p === p.toUpperCase() ? 'w' : 'b'}">${GLYPH[p.toLowerCase()]}\uFE0E</span>`;
+
+/* ---------- ván cờ trong máy ---------- */
+function cgNew(o) {
+  const s = CH.parse(o.fen || CH.START);
+  CG = Object.assign({ s, sel:-1, tg:[], last:null, me:'w', over:null, reps:{}, think:false, moves:[], hint:false }, o);
+  CG.reps[CH.fen(s, true)] = 1;
+  if (o.moves && o.moves.length) { CG.moves = []; o.moves.forEach(u => cgApplyUci(u, true)); }
+  CG.over = CG.over || CH.status(CG.s, CG.reps[CH.fen(CG.s, true)]);
+}
+function cgApplyUci(u, quiet) {
+  const m = CH.fromUci(CG.s, u); if (!m) return false;
+  CG.s = CH.make(CG.s, m); CG.last = m; CG.moves.push(u);
+  const k = CH.fen(CG.s, true); CG.reps[k] = (CG.reps[k] || 0) + 1;
+  if (!quiet) { tone(m.c !== '.' ? [392, 330] : [523]); if (CH.inCheck(CG.s)) setTimeout(() => tone([880, 660]), 120); }
+  CG.over = CH.status(CG.s, CG.reps[k]);
+  return true;
+}
+const myTurn = () => CG && !CG.over && CG.s.t === CG.me && !CG.think;
+function cgTap(i) {
+  if (!CG || CG.over) return;
+  if (CG.mode === 'puz' && CG.solved) return;
+  if (!myTurn()) { toast(CG.mode === 'net' ? 'Chưa tới lượt con, đợi bạn đi nhé.' : 'Khủng long đang nghĩ…'); return; }
+  const p = CG.s.b[i], mine = p !== '.' && (CG.me === 'w' ? p === p.toUpperCase() : p === p.toLowerCase());
+  if (CG.sel >= 0 && CG.tg.includes(i)) {
+    const ms = CH.legal(CG.s).filter(m => m.f === CG.sel && m.t === i), m = ms.find(x => !x.pr || x.pr.toUpperCase() === 'Q') || ms[0];
+    CG.sel = -1; CG.tg = [];
+    cgMove(CH.uci(m)); return;
+  }
+  if (mine) { CG.sel = i; CG.tg = CH.legal(CG.s).filter(m => m.f === i).map(m => m.t); if (!CG.tg.length) toast(`${PNAME[p.toUpperCase()]} này chưa đi được nước nào.`); }
+  else { CG.sel = -1; CG.tg = []; }
+  render();
+}
+function cgMove(u) {
+  if (CG.mode === 'puz') {   // bài tập: chỉ cần chiếu hết
+    const n = CH.make(CG.s, CH.fromUci(CG.s, u)), mate = CH.inCheck(n) && !CH.legal(n).length;
+    if (mate) { cgApplyUci(u); CG.solved = true; puzSolved(); }
+    else { tone([300, 220]); CG.miss = (CG.miss || 0) + 1; toast(CG.miss >= 2 ? 'Chưa chiếu hết. Bấm "Gợi ý" để xem quân cần đi nhé!' : 'Nước này chưa chiếu hết. Thử lại nhé!'); render(); }
+    return;
+  }
+  cgApplyUci(u); render();
+  if (CG.mode === 'cpu') { if (CG.over) cgEnd(); else cpuThink(); }
+  if (CG.mode === 'net') netSendMove();
+}
+function cpuThink() {
+  CG.think = true; render();
+  setTimeout(() => {
+    if (!CG || CG.mode !== 'cpu' || CG.over) return;
+    const m = CH.best(CG.s, CG.lv); CG.think = false;
+    if (m) cgApplyUci(CH.uci(m));
+    render(); if (CG.over) cgEnd();
+  }, 450);
+}
+const resText = (over, me) => !over ? '' : over.res === '1/2' ? 'draw' : (over.res === '1-0') === (me === 'w') ? 'win' : 'lose';
+const WHY = { mate:'Chiếu hết!', stalemate:'Hết nước đi (hòa pat)', material:'Không đủ quân để chiếu hết', fifty:'50 nước không ăn quân', repeat:'Lặp lại thế cờ 3 lần', resign:'Có bạn xin thua', left:'Bạn rời ván', abort:'Ván kết thúc sớm' };
+function cgEnd() {
+  if (!CG || CG.rewarded || !CG.over) return; CG.rewarded = true;
+  const p = P(); if (!p || p.__t) return;
+  const c = chessData(p), pt = pet(p), r = resText(CG.over, CG.me); let gems = 0;
+  if (CG.mode === 'cpu') {
+    if (r === 'win') { c.cpu[CG.lv] = (c.cpu[CG.lv] || 0) + 1; if (c.nc < 5) { gems = CPU_LV[CG.lv].gems; c.nc++; } if (CG.lv >= 2 && !p.badges.includes('chess')) { p.badges.push('chess'); CG.badge = true; } }
+  } else if (CG.mode === 'net' && !c.done[CG.id]) {
+    c.done[CG.id] = 1; const ks = Object.keys(c.done); if (ks.length > 60) delete c.done[ks[0]];
+    const real = CG.over.why !== 'abort' && CG.moves.length >= 6;
+    if (real) { c[r === 'win' ? 'w' : r === 'draw' ? 'd' : 'l']++; if (c.nf < CHESS_REW.day) { gems = CHESS_REW[r]; c.nf++; } if (r === 'win' && !p.badges.includes('chess')) { p.badges.push('chess'); CG.badge = true; } }
+  }
+  if (gems) pt.gems += gems; CG.gems = gems; save(); cloudSync(p);
+  tone(r === 'win' ? [523, 659, 784, 1047] : [523, 659]);
+  setTimeout(() => { const b = $('.cboard'); if (b && r === 'win') burst(b, 40); }, 100);
+}
+
+/* ---------- bài tập ---------- */
+function puzStart(i) {
+  const c = chessData(P()); if (i == null) { i = CHESS_PUZ.findIndex((_, k) => !c.puz.includes(k)); if (i < 0) i = Math.floor(Math.random() * CHESS_PUZ.length); }
+  cgNew({ mode:'puz', fen:CHESS_PUZ[i] + ' 0 1', idx:i, me:'w' }); go('cgame');
+}
+function puzSolved() {
+  const p = P(), c = chessData(p); let gems = 0;
+  if (!c.puz.includes(CG.idx)) { c.puz.push(CG.idx); if (c.np < 10) { gems = 2; c.np++; pet(p).gems += 2; } }
+  CG.gems = gems; save(); cloudSync(p); tone([523, 659, 784, 1047]); render();
+  setTimeout(() => { const b = $('.cboard'); if (b) burst(b, 30); }, 80);
+}
+
+/* ---------- đấu với bạn qua Firebase (cả hai cùng mở app) ---------- */
+const netOn = () => cloudOn() && !!DB.cloud.group && P() && !P().__t;
+const cPath = id => `/groups/${DB.cloud.group}/chess/${id}`;
+async function cPatch(id, f, maskF) { await fsReq('PATCH', cPath(id), { fields:fsFields(f) }, maskF ? '?' + mask(maskF) : ''); }
+async function cQuery(field, val) {
+  const res = await fsReq('POST', `/groups/${DB.cloud.group}:runQuery`, { structuredQuery:{ from:[{ collectionId:'chess' }], where:{ fieldFilter:{ field:{ fieldPath:field }, op:'EQUAL', value:{ stringValue:val } } } } });
+  return (res || []).filter(r => r.document).map(r => Object.assign({ id:docId(r.document) }, fsObj(r.document)));
+}
+async function lobbyBeat() { const p = P(); try { await cPatch('lob-' + p.id, { k:'lob', pid:p.id, fn:String(p.name).slice(0, 16), av:p.avatar, grade:gradeOf(p), t:Date.now() }); } catch (e) {} }
+async function lobbyLoad() {
+  if (!netOn()) return; const p = P(), now = Date.now();
+  try {
+    const [lob, inv, mw, mb] = await Promise.all([cQuery('k', 'lob'), cQuery('to', p.id), cQuery('w', p.id), cQuery('b', p.id)]);
+    CL.list = lob.filter(x => x.pid !== p.id && now - (x.t || 0) < 45000).sort((a, b) => String(a.fn).localeCompare(String(b.fn)));
+    CL.inv = inv.filter(x => x.k === 'match' && x.st === 'inv' && now - (x.t || 0) < 120000);
+    CL.mine = mw.concat(mb).filter(x => x.k === 'match' && x.st === 'play' && now - (x.t || 0) < 30 * 60000);
+    if (CL.wait) { const w = mw.concat(mb).find(x => x.id === CL.wait.id);
+      if (w && w.st === 'play') { const id = CL.wait.id; CL.wait = null; netOpen(w); return; }
+      if (w && w.st === 'end') { CL.msg = `${esc(CL.wait.name)} chưa chơi được lúc này. Con mời bạn khác hoặc chơi với Khủng long máy nhé!`; CL.wait = null; } }
+    CL.state = 'ok';
+  } catch (e) { CL.state = 'err'; }
+  if (route.name === 'chess') render();
+}
+async function netInvite(pid) {
+  const p = P(), o = CL.list.find(x => x.pid === pid); if (!o) return;
+  const id = 'm-' + Date.now().toString(36) + R(100, 999), white = Math.random() < .5;
+  const f = { k:'match', w:white ? p.id : pid, b:white ? pid : p.id, wn:white ? String(p.name).slice(0, 16) : o.fn, bn:white ? o.fn : String(p.name).slice(0, 16), wa:white ? p.avatar : o.av, ba:white ? o.av : p.avatar,
+    fen:CH.START, mv:'', ply:0, st:'inv', res:'', why:'', by:p.id, to:pid, hw:Date.now(), hb:Date.now(), t:Date.now() };
+  try { await cPatch(id, f); CL.wait = { id, name:o.fn }; CL.msg = ''; render(); } catch (e) { toast('Chưa gửi được lời mời, kiểm tra mạng nhé.'); }
+}
+async function netAccept(id) {
+  const x = CL.inv.find(i => i.id === id); if (!x) return;
+  try { await cPatch(id, { st:'play', t:Date.now(), [x.w === P().id ? 'hw' : 'hb']:Date.now() }, ['st', 't', x.w === P().id ? 'hw' : 'hb']); x.st = 'play'; netOpen(x); }
+  catch (e) { toast('Chưa vào được ván, thử lại nhé.'); }
+}
+async function netDecline(id) { try { await cPatch(id, { st:'end', why:'abort', t:Date.now() }, ['st', 'why', 't']); } catch (e) {} CL.inv = CL.inv.filter(i => i.id !== id); render(); }
+function netOpen(x) {
+  const p = P(), me = x.w === p.id ? 'w' : 'b';
+  cgNew({ mode:'net', id:x.id, me, moves:(x.mv || '').split(' ').filter(Boolean), opp:{ name:me === 'w' ? x.bn : x.wn, av:me === 'w' ? x.ba : x.wa }, oppBeat:Date.now() });
+  if (x.st === 'end' && x.res) CG.over = { res:x.res, why:x.why };
+  go('cgame'); netSync();
+}
+let netBusy = false;
+async function netSendMove() {
+  const p = P(); if (!CG || CG.mode !== 'net') return;
+  const f = { fen:CH.fen(CG.s), mv:CG.moves.join(' '), ply:CG.moves.length, t:Date.now(), [CG.me === 'w' ? 'hw' : 'hb']:Date.now() };
+  if (CG.over) Object.assign(f, { st:'end', res:CG.over.res, why:CG.over.why });
+  netBusy = true;
+  try { await cPatch(CG.id, f, Object.keys(f)); } catch (e) { toast('Mạng chập chờn, đang gửi lại nước đi…'); setTimeout(netSendMove, 2000); }
+  netBusy = false; if (CG.over) cgEnd();
+}
+async function netSync() {
+  if (!CG || CG.mode !== 'net' || netBusy) return;
+  try {
+    const d = await fsReq('GET', cPath(CG.id)); if (!d || !CG || CG.mode !== 'net') return;
+    const x = fsObj(d), mv = (x.mv || '').split(' ').filter(Boolean);
+    const ob = CG.me === 'w' ? x.hb : x.hw; if (ob) CG.oppBeat = ob;
+    let ch = false;
+    if (mv.length > CG.moves.length && mv.slice(0, CG.moves.length).join(' ') === CG.moves.join(' ')) { mv.slice(CG.moves.length).forEach(u => cgApplyUci(u)); ch = true; }
+    if (x.st === 'end' && !CG.over) { CG.over = { res:x.res || '1/2', why:x.why || 'abort' }; ch = true; }
+    if (CG.over && !CG.rewarded) cgEnd();
+    if (ch || route.name === 'cgame') render();
+  } catch (e) {}
+}
+async function netBeat() { if (!CG || CG.mode !== 'net' || CG.over) return; try { const k = CG.me === 'w' ? 'hw' : 'hb'; await cPatch(CG.id, { [k]:Date.now() }, [k]); } catch (e) {} }
+async function netResign(why) {
+  if (!CG || CG.over) return;
+  CG.over = { res:why === 'left' || why === 'abort' ? '1/2' : CG.me === 'w' ? '0-1' : '1-0', why };
+  render(); await netSendMove();
+}
+/* vòng lặp: phòng chờ 4 giây/lần, trong ván 1,5 giây/lần (chỉ khi đang mở màn cờ) */
+setInterval(() => {
+  if (document.hidden) return;
+  const now = Date.now();
+  if (route.name === 'chess' && netOn()) {
+    if (now - CL.lastLob > 15000) { CL.lastLob = now; lobbyBeat(); }
+    if (now - CL.lastList > 4000) { CL.lastList = now; lobbyLoad(); }
+  }
+  if (route.name === 'cgame' && CG && CG.mode === 'net') {
+    if (now - CL.lastLob > 15000) { CL.lastLob = now; lobbyBeat(); }
+    if (!CG.over) { netSync(); if (now - (CG.beatAt || 0) > 10000) { CG.beatAt = now; netBeat(); } }
+  }
+}, 1500);
+
+/* ---------- màn hình ---------- */
+function boardHTML() {
+  const flip = CG.me === 'b', chk = CH.inCheck(CG.s) ? CH.kingSq(CG.s.b, CG.s.t) : -1, hint = CG.mode === 'puz' && CG.hint ? CH.sq(CHESS_SOL(CG)) : -1;
+  let h = '';
+  for (let k = 0; k < 64; k++) {
+    const i = flip ? 63 - k : k, dark = ((i >> 3) + (i & 7)) % 2 === 1, p = CG.s.b[i];
+    const cls = ['csq', dark ? 'dk' : 'lt', CG.sel === i ? 'sel' : '', CG.tg.includes(i) ? (p !== '.' ? 'cap' : 'dot') : '', CG.last && (CG.last.f === i || CG.last.t === i) ? 'lastm' : '', chk === i ? 'chk' : '', hint === i ? 'hint' : ''].join(' ');
+    const lab = ((k & 7) === 0 ? `<i class="rk">${8 - (i >> 3)}</i>` : '') + (k >> 3 === 7 ? `<i class="fl">${String.fromCharCode(97 + (i & 7))}</i>` : '');
+    h += `<button class="${cls}" data-act="cSq" data-arg="${i}" aria-label="${sqName(i)}">${pieceHTML(p)}${lab}</button>`;
+  }
+  return `<div class="cboard">${h}</div>`;
+}
+const CHESS_SOL = cg => { const s = cg.s; const m = CH.legal(s).find(m => { const n = CH.make(s, m); return CH.inCheck(n) && !CH.legal(n).length; }); return m ? sqName(m.f) : 'a1'; };
+const captured = () => { const start = { p:8, n:2, b:2, r:2, q:1 }, cnt = {}; CG.s.b.forEach(p => { if (p !== '.') cnt[p] = (cnt[p] || 0) + 1; });
+  const side = up => Object.entries(start).map(([k, n]) => { const key = up ? k.toUpperCase() : k, lost = Math.max(0, n - (cnt[key] || 0)); return lost ? `<span class="pc ${up ? 'w' : 'b'}">${GLYPH[k]}\uFE0E</span>`.repeat(lost) : ''; }).join('');
+  return { w:side(true), b:side(false) }; };
+Object.assign(VIEWS, {
+  chess() {
+    const p = P(), c = chessData(p), np = c.puz.length;
+    const cpu = `<div class="pcard"><h3>🦖 Đấu với Khủng long máy</h3><div class="cpulist">${[1, 2, 3].map(l => `<button class="mgcard" data-act="cCpu" data-arg="${l}"><span class="emo">${CPU_LV[l].e}</span><b>${CPU_LV[l].name}</b><small>${CPU_LV[l].desc} · thắng +${CPU_LV[l].gems} 💎${c.cpu[l] ? ` · đã thắng ${c.cpu[l]}` : ''}</small></button>`).join('')}</div></div>`;
+    const puz = `<div class="pcard"><h3>🧩 Bài tập chiếu hết 1 nước <span class="gemchip">${np}/${CHESS_PUZ.length}</span></h3><p class="lead" style="font-size:14px">Tìm một nước đi để chiếu hết Vua đen. Giải đúng bài mới +2 💎.</p>
+      <div class="row" style="justify-content:flex-start"><button class="btn primary" data-act="cPuz">${np ? 'Giải bài tiếp' : 'Bắt đầu giải'} 🧩</button></div></div>`;
+    let friends;
+    if (!netOn()) friends = `<div class="pcard"><h3>👫 Đấu với bạn</h3><p class="lead">Bé cần vào lớp (link của giáo viên) thì mới đấu được với bạn.</p></div>`;
+    else {
+      if (!CL.state) setTimeout(() => { CL.lastLob = Date.now(); lobbyBeat(); lobbyLoad(); }, 0);
+      const inv = CL.inv.map(x => `<div class="cinv"><span>${esc(x.w === p.id ? x.ba : x.wa)} <b>${esc(x.w === p.id ? x.bn : x.wn)}</b> mời con chơi cờ!</span><button class="btn sm primary" data-act="cAccept" data-arg="${x.id}">Chơi ♟️</button><button class="btn sm" data-act="cDecline" data-arg="${x.id}">Để sau</button></div>`).join('');
+      const mine = CL.mine.map(x => `<div class="cinv"><span>Ván đang chơi với <b>${esc(x.w === p.id ? x.bn : x.wn)}</b></span><button class="btn sm primary" data-act="cResume" data-arg="${x.id}">Vào lại</button></div>`).join('');
+      const wait = CL.wait ? `<div class="cinv wait"><span>⏳ Đang chờ <b>${esc(CL.wait.name)}</b> nhận lời…</span><button class="btn sm" data-act="cCancel">Hủy</button></div>` : '';
+      const list = CL.list.length ? CL.list.map(x => `<div class="crow"><span class="av">${esc(x.av)}</span><span class="nm"><span><b>${esc(x.fn)}</b> · lớp ${x.grade}</span><small>🟢 đang ở phòng cờ</small></span>
+          <button class="btn sm ${CL.wait ? '' : 'primary'}" data-act="cInvite" data-arg="${esc(x.pid)}" ${CL.wait ? 'disabled' : ''}>Mời chơi</button></div>`).join('')
+        : `<p class="lead">${CL.state === 'err' ? 'Chưa kết nối được mạng.' : 'Chưa có bạn nào đang ở phòng cờ. Hẹn bạn cùng vào <b>Phòng cờ</b> (gọi điện, nhắn tin) rồi mời nhau nhé!'}</p>`;
+      friends = `<div class="pcard"><h3>👫 Đấu với bạn <small class="lead">${c.w} thắng · ${c.d} hòa · ${c.l} thua</small></h3>
+        <p class="lead" style="font-size:14px">Hai bạn cùng mở Phòng cờ thì thấy nhau và mời chơi. Thắng +${CHESS_REW.win} 💎, hòa +${CHESS_REW.draw}, thua vẫn +${CHESS_REW.lose} (${CHESS_REW.day} ván có quà mỗi ngày).</p>
+        ${inv}${mine}${wait}${CL.msg ? `<p class="banner">${CL.msg}</p>` : ''}<div class="clist">${list}</div></div>`;
+    }
+    return `<p class="lead">♟️ Cờ vua giúp con nghĩ trước, tính nhanh và kiên nhẫn. Chơi tự do, không tính vào giờ học.</p>${friends}${cpu}${puz}
+      <div class="pcard"><h3>📖 Quân cờ đi thế nào?</h3><div class="howto">${['K Vua: đi 1 ô mọi hướng', 'Q Hậu: đi thẳng và chéo, bao xa cũng được', 'R Xe: đi thẳng ngang dọc', 'B Tượng: đi chéo', 'N Mã: đi hình chữ L', 'P Tốt: đi thẳng 1 ô (lần đầu được 2 ô), ăn chéo'].map(t => `<span><b class="pc w">${GLYPH[t[0].toLowerCase()]}\uFE0E</b>${t.slice(2)}</span>`).join('')}</div>
+        <p class="lead" style="font-size:14px">Chạm vào quân của con, các ô có chấm xanh là ô quân đó đi được.</p></div>`;
+  },
+  cgame() {
+    if (!CG) return '<p class="panel lead">Chưa có ván cờ nào.</p><div class="row"><button class="btn primary" data-act="go" data-arg="chess">Về phòng cờ</button></div>';
+    const p = P(), cap = captured(), r = resText(CG.over, CG.me);
+    const opp = CG.mode === 'cpu' ? `${CPU_LV[CG.lv].e} ${CPU_LV[CG.lv].name}` : CG.mode === 'net' ? `${esc(CG.opp.av)} ${esc(CG.opp.name)}` : '🧩 Bài tập';
+    const meN = `${esc(p.avatar)} ${esc(p.name)} (${CG.me === 'w' ? 'Trắng' : 'Đen'})`;
+    let st;
+    if (CG.mode === 'puz') st = CG.solved ? `🎉 Chiếu hết! Giỏi quá!${CG.gems ? ` +${CG.gems} 💎` : ''}` : 'Trắng đi. Tìm nước <b>chiếu hết</b> Vua đen!';
+    else if (CG.over) st = `${r === 'win' ? '🏆 Con thắng rồi!' : r === 'draw' ? '🤝 Hòa!' : '💪 Lần này bạn thắng, ván sau cố lên nhé!'} · ${WHY[CG.over.why] || ''}${CG.gems ? ` · +${CG.gems} 💎` : ''}${CG.badge ? ' · Huy hiệu mới: ♟️ Kỳ thủ nhí!' : ''}`;
+    else if (CG.think) st = `${CPU_LV[CG.lv].e} ${CPU_LV[CG.lv].name} đang nghĩ…`;
+    else st = (CG.s.t === CG.me ? '👉 Lượt của con' : CG.mode === 'net' ? `⏳ Đợi ${esc(CG.opp.name)} đi…` : '…') + (CH.inCheck(CG.s) ? ' · <b>Đang bị chiếu!</b>' : '');
+    const gone = CG.mode === 'net' && !CG.over && Date.now() - (CG.oppBeat || Date.now()) > 60000;
+    const top = CG.mode === 'puz' ? '' : CG.me === 'w' ? cap.w : cap.b, bot = CG.mode === 'puz' ? '' : CG.me === 'w' ? cap.b : cap.w;
+    const btns = CG.mode === 'puz'
+      ? `${CG.solved ? '<button class="btn primary" data-act="cPuz">Bài tiếp 🧩</button>' : `<button class="btn" data-act="cHint">💡 Gợi ý</button><button class="btn" data-act="cPuzSkip">Đổi bài khác</button>`}`
+      : CG.over ? `${CG.mode === 'cpu' ? `<button class="btn primary" data-act="cCpu" data-arg="${CG.lv}">Chơi lại ♟️</button>` : ''}`
+      : `<button class="btn" data-act="cResign">🏳️ Xin thua</button>${gone ? '<button class="btn" data-act="cLeft">Bạn đã rời đi · Kết thúc (hòa)</button>' : ''}`;
+    return `<div class="cplayer"><b>${opp}</b><span class="capt">${top}</span></div>${boardHTML()}<div class="cplayer"><b>${meN}</b><span class="capt">${bot}</span></div>
+      <p class="cstat ${CG.over || CG.solved ? 'done' : ''}">${st}</p>${gone ? `<p class="lead">${esc(CG.opp.name)} hơi lâu chưa vào lại. Con đợi thêm hoặc kết thúc ván nhé.</p>` : ''}
+      <div class="row">${btns}<button class="btn ghost" data-act="go" data-arg="chess">Về phòng cờ</button></div>`;
+  },
+});
+Object.assign(META, { chess:{ title:'Phòng cờ vua', back:'home' }, cgame:{ title:'Bàn cờ', back:'chess' } });
+Object.assign(ACT, {
+  cSq: a => cgTap(+a),
+  cCpu: a => { const lv = +a || 1; cgNew({ mode:'cpu', lv, me:Math.random() < .5 ? 'w' : 'b' }); go('cgame'); if (CG.me === 'b') cpuThink(); },
+  cPuz: () => puzStart(),
+  cPuzSkip: () => { const c = chessData(P()); const left = CHESS_PUZ.map((_, k) => k).filter(k => !c.puz.includes(k) && k !== CG.idx); puzStart(left.length ? pick(left) : Math.floor(Math.random() * CHESS_PUZ.length)); },
+  cHint: () => { if (CG) { CG.hint = true; render(); toast('Quân sáng vàng là quân cần đi. Con tìm ô để chiếu hết nhé!'); } },
+  cInvite: a => netInvite(a),
+  cAccept: a => netAccept(a),
+  cDecline: a => netDecline(a),
+  cCancel: async () => { if (!CL.wait) return; const id = CL.wait.id; CL.wait = null; render(); try { await cPatch(id, { st:'end', why:'abort', t:Date.now() }, ['st', 'why', 't']); } catch (e) {} },
+  cResume: a => { const x = CL.mine.find(m => m.id === a); if (x) netOpen(x); },
+  cResign: () => { if (!CG || CG.over) return; if (ARM !== 'resign') { ARM = 'resign'; toast('Bấm "Xin thua" lần nữa nếu con muốn dừng ván này.'); setTimeout(() => { if (ARM === 'resign') ARM = null; }, 3000); return; }
+    ARM = null; if (CG.mode === 'net') netResign('resign'); else { CG.over = { res:CG.me === 'w' ? '0-1' : '1-0', why:'resign' }; render(); cgEnd(); } },
+  cLeft: () => netResign('left'),
+});
+
 /* time tracking: only while doing a lesson or flipping cards */
 let tick = 0;
 setInterval(() => {
@@ -5221,7 +5656,7 @@ window.addEventListener('pagehide', save);
 
 /* tự cập nhật: khi trang trên mạng đã có bản mới (APP_VER khác) thì tự mở lại một lần.
    MỖI LẦN SỬA APP NHỚ ĐỔI APP_VER (ví dụ thêm ngày giờ) để máy các bé tự lấy bản mới. */
-const APP_VER = '2026-12-22-jungle';
+const APP_VER = '2026-12-22-secure';
 async function checkUpdate() {
   try {
     if (location.protocol !== 'https:' || !/github\.io$/.test(location.hostname) || ['quiz','cards'].includes(route.name)) return;
