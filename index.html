@@ -553,14 +553,16 @@ select.field{min-height:46px;font-size:17px;width:auto;padding:6px 10px}
 .csq.hint{box-shadow:inset 0 0 0 100px rgba(255,210,40,.8);animation:jpulse 1s ease-in-out infinite}
 .csq.dot::after{content:'';position:absolute;width:30%;height:30%;border-radius:50%;background:rgba(30,120,60,.55)}
 .csq.cap::after{content:'';position:absolute;inset:6%;border-radius:50%;border:4px solid rgba(30,120,60,.6)}
-.csq .pc{font-size:min(9.5vw,52px);line-height:1;position:relative;z-index:1}
+.csq .pcs{width:90%;height:90%;position:relative;z-index:1;pointer-events:none;filter:drop-shadow(0 1.5px 0 rgba(0,0,0,.25))}
+.pcs.b .dl{stroke:#e9e9ee}.pcs.b .dt{fill:#e9e9ee;stroke:none}.pcs.w .dt{fill:#1e1e22;stroke:none}
+.pcs.cmini{width:20px;height:20px;margin-left:-5px}.pcs.how{width:34px;height:34px;flex:none;background:#f3dfb8;border-radius:8px}
 .pc{font-family:"Segoe UI Symbol","DejaVu Sans","Noto Sans Symbols 2","Apple Symbols",serif;font-variant-emoji:text}
 .pc.w{color:#fffdf5;-webkit-text-stroke:1.4px #2a1d10;text-shadow:0 2px 0 rgba(0,0,0,.25)}
 .pc.b{color:#1d1b25;-webkit-text-stroke:.6px #000;text-shadow:0 2px 0 rgba(255,255,255,.2)}
 .csq .rk,.csq .fl{position:absolute;font-style:normal;font-size:10px;font-weight:800;opacity:.6;color:#3b2611}
 .csq .rk{left:2px;top:1px}.csq .fl{right:3px;bottom:0}
 .cplayer{display:flex;justify-content:space-between;align-items:center;gap:8px;margin:6px 2px;font-size:16px}
-.cplayer .capt{font-size:18px;letter-spacing:-2px;max-width:55%;text-align:right;overflow:hidden}
+.cplayer .capt{display:flex;flex-wrap:wrap;justify-content:flex-end;max-width:58%;padding-left:5px}
 .cstat{text-align:center;font-weight:800;font-size:18px;margin:10px 0;background:var(--panel);border-radius:16px;padding:10px}
 .cstat.done{background:var(--sun);color:#2b1d00}
 .cpulist{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
@@ -5399,7 +5401,20 @@ function chessData(p) {
 let CG = null, CPOLL = null;                     // ván đang mở
 const CL = { list:[], inv:[], mine:[], wait:null, msg:'', state:'', lastLob:0, lastList:0 };
 const sqName = i => CH.name(i);
-const pieceHTML = p => p === '.' ? '' : `<span class="pc ${p === p.toUpperCase() ? 'w' : 'b'}">${GLYPH[p.toLowerCase()]}\uFE0E</span>`;
+/* quân cờ vẽ bằng SVG (hình quân cờ quen thuộc, nhìn rõ trên mọi máy) */
+const PIECE_SHAPE = {
+  p:'<rect x="12.5" y="35" width="20" height="5" rx="2"/><path d="M15.5 35 Q16 28 20 25.5 H25 Q29 28 29.5 35Z"/><ellipse cx="22.5" cy="24.5" rx="6" ry="2.2"/><circle cx="22.5" cy="17" r="5.8"/>',
+  r:'<rect x="9" y="35" width="27" height="5" rx="2"/><rect x="11" y="31" width="23" height="4" rx="1.2"/><path d="M14 31 L15.5 17 H29.5 L31 31Z"/><rect x="12.5" y="13.5" width="20" height="3.8" rx="1.2"/><path d="M12.5 13.5 V6.5 H17 V9.5 H20.5 V6.5 H24.5 V9.5 H28 V6.5 H32.5 V13.5Z"/><path class="dl" d="M15.6 21 H29.4" fill="none"/>',
+  n:'<rect x="10" y="35" width="25" height="5" rx="2"/><path d="M33.5 35 H13 C13 29 16.5 26 20.5 22.5 C17.5 23.5 14.5 24.5 12.5 23 C10.5 21.5 11.5 19 13.5 17 L19.5 11.5 C20 9.5 21.2 7.6 23 6.5 L24.6 9 C30 10.2 33.8 15 34.3 22.5 C34.6 27 34 31 33.5 35Z"/><circle class="dt" cx="19.2" cy="14.6" r="1.4"/><path class="dl" d="M25 9.5 C28.5 13 30 17.5 30 24" fill="none"/><path class="dl" d="M14.2 21.2 L16.5 20.4" fill="none"/>',
+  b:'<rect x="10" y="35" width="25" height="5" rx="2"/><path d="M13.5 35 Q14.5 30 18 29 H27 Q30.5 30 31.5 35Z"/><rect x="16" y="26" width="13" height="3.4" rx="1.6"/><path d="M22.5 8.8 C16.8 13 14.8 18.3 16.3 22.8 Q17.4 26 22.5 26 Q27.6 26 28.7 22.8 C30.2 18.3 28.2 13 22.5 8.8Z"/><circle cx="22.5" cy="6.6" r="2.4"/><path class="dl" d="M25 13.5 L20.5 19.5" fill="none"/>',
+  q:'<rect x="9.5" y="35" width="26" height="5" rx="2"/><path d="M11.5 35 L9 14.5 L14 24 L15.5 11.5 L19.6 23 L22.5 10 L25.4 23 L29.5 11.5 L31 24 L36 14.5 L33.5 35Z"/><circle cx="9" cy="13" r="2.3"/><circle cx="15.5" cy="10" r="2.3"/><circle cx="22.5" cy="8.4" r="2.3"/><circle cx="29.5" cy="10" r="2.3"/><circle cx="36" cy="13" r="2.3"/><path class="dl" d="M12.2 30.5 H32.8" fill="none"/>',
+  k:'<rect x="9.5" y="35" width="26" height="5" rx="2"/><path d="M11.5 35 C8.6 25.5 14 18.4 22.5 23.2 C31 18.4 36.4 25.5 33.5 35Z"/><path d="M18 23.2 Q18 16.2 22.5 15.2 Q27 16.2 27 23.2Z"/><rect x="21.2" y="4.5" width="2.6" height="11" rx=".8"/><rect x="18" y="7.6" width="9" height="2.6" rx=".8"/><path class="dl" d="M12.2 30.5 H32.8" fill="none"/>',
+};
+function pieceSVG(p, cls) {
+  const w = p === p.toUpperCase(), sh = PIECE_SHAPE[p.toLowerCase()]; if (!sh) return '';
+  return `<svg class="pcs ${w ? 'w' : 'b'} ${cls || ''}" viewBox="0 0 45 45" aria-hidden="true"><g fill="${w ? '#fdfbf3' : '#2b2b30'}" stroke="${w ? '#1e1e22' : '#0b0b0d'}" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round">${sh}</g></svg>`;
+}
+const pieceHTML = p => p === '.' ? '' : pieceSVG(p);
 
 /* ---------- ván cờ trong máy ---------- */
 function cgNew(o) {
@@ -5580,7 +5595,7 @@ function boardHTML() {
 }
 const CHESS_SOL = cg => { const s = cg.s; const m = CH.legal(s).find(m => { const n = CH.make(s, m); return CH.inCheck(n) && !CH.legal(n).length; }); return m ? sqName(m.f) : 'a1'; };
 const captured = () => { const start = { p:8, n:2, b:2, r:2, q:1 }, cnt = {}; CG.s.b.forEach(p => { if (p !== '.') cnt[p] = (cnt[p] || 0) + 1; });
-  const side = up => Object.entries(start).map(([k, n]) => { const key = up ? k.toUpperCase() : k, lost = Math.max(0, n - (cnt[key] || 0)); return lost ? `<span class="pc ${up ? 'w' : 'b'}">${GLYPH[k]}\uFE0E</span>`.repeat(lost) : ''; }).join('');
+  const side = up => Object.entries(start).map(([k, n]) => { const key = up ? k.toUpperCase() : k, lost = Math.max(0, n - (cnt[key] || 0)); return lost ? pieceSVG(up ? k.toUpperCase() : k, 'cmini').repeat(lost) : ''; }).join('');
   return { w:side(true), b:side(false) }; };
 Object.assign(VIEWS, {
   chess() {
@@ -5603,7 +5618,7 @@ Object.assign(VIEWS, {
         ${inv}${mine}${wait}${CL.msg ? `<p class="banner">${CL.msg}</p>` : ''}<div class="clist">${list}</div></div>`;
     }
     return `<p class="lead">♟️ Cờ vua giúp con nghĩ trước, tính nhanh và kiên nhẫn. Chơi tự do, không tính vào giờ học.</p>${friends}${cpu}${puz}
-      <div class="pcard"><h3>📖 Quân cờ đi thế nào?</h3><div class="howto">${['K Vua: đi 1 ô mọi hướng', 'Q Hậu: đi thẳng và chéo, bao xa cũng được', 'R Xe: đi thẳng ngang dọc', 'B Tượng: đi chéo', 'N Mã: đi hình chữ L', 'P Tốt: đi thẳng 1 ô (lần đầu được 2 ô), ăn chéo'].map(t => `<span><b class="pc w">${GLYPH[t[0].toLowerCase()]}\uFE0E</b>${t.slice(2)}</span>`).join('')}</div>
+      <div class="pcard"><h3>📖 Quân cờ đi thế nào?</h3><div class="howto">${['K Vua: đi 1 ô mọi hướng', 'Q Hậu: đi thẳng và chéo, bao xa cũng được', 'R Xe: đi thẳng ngang dọc', 'B Tượng: đi chéo', 'N Mã: đi hình chữ L', 'P Tốt: đi thẳng 1 ô (lần đầu được 2 ô), ăn chéo'].map(t => `<span>${pieceSVG(t[0], 'how')}${t.slice(2)}</span>`).join('')}</div>
         <p class="lead" style="font-size:14px">Chạm vào quân của con, các ô có chấm xanh là ô quân đó đi được.</p></div>`;
   },
   cgame() {
@@ -5656,7 +5671,7 @@ window.addEventListener('pagehide', save);
 
 /* tự cập nhật: khi trang trên mạng đã có bản mới (APP_VER khác) thì tự mở lại một lần.
    MỖI LẦN SỬA APP NHỚ ĐỔI APP_VER (ví dụ thêm ngày giờ) để máy các bé tự lấy bản mới. */
-const APP_VER = '2026-12-22-secure';
+const APP_VER = '2026-12-22-pieces';
 async function checkUpdate() {
   try {
     if (location.protocol !== 'https:' || !/github\.io$/.test(location.hostname) || ['quiz','cards'].includes(route.name)) return;
